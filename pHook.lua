@@ -5555,7 +5555,63 @@ local Library = (function()
                     page = ui:addPage({id = cf.id or 'configs', name = cf.name or 'Configs',
                         icon = cf.icon or 'configs', group = cf.group or 'Menu'})
                 end
-                local card = page:card({title = cf.title or 'Configs'})
+                -- settings card on the left: keybind list + watermark
+                local settingsCard = page:card({title = cf.settingsTitle or 'Settings'})
+                local kl
+                for _, w in ipairs(ui.widgets) do
+                    if w.id == 'keys' then kl = w end
+                end
+                if not kl then kl = ui:keyList() end
+                settingsCard:toggle({id = 'cfg_keylist', text = 'Keybinds List', value = true,
+                    read = function() return kl.on end,
+                    write = function(v) kl:show(v) end,
+                    tip = 'Shows the list of bound keys on screen.'})
+                settingsCard:toggle({id = 'cfg_watermark', text = 'Watermark', value = true,
+                    read = function() return ui.mark.on end,
+                    write = function(v) ui.mark:show(v) end})
+                local WMPARTS = {
+                    {key = 'title', fn = function() return str(ui.title) end},
+                    {key = 'user', fn = function() return str(ui.user) end},
+                    {key = 'display', fn = function()
+                        local ok, v = pcall(function()
+                            local pl = game:GetService('Players').LocalPlayer
+                            return pl and pl.DisplayName
+                        end)
+                        return ok and v and tostring(v) or str(ui.user)
+                    end},
+                    {key = 'game', fn = function()
+                        local ok, v = pcall(function() return game.Name end)
+                        if ok and v and v ~= '' then return tostring(v) end
+                        return tostring(game.PlaceId or '')
+                    end},
+                    {key = 'clock', fn = F.clock},
+                    {key = 'ping', fn = function()
+                        local ok, v = pcall(function()
+                            return game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue()
+                        end)
+                        if ok and tonumber(v) then return round(v) .. ' ping' end
+                        return ''
+                    end},
+                    {key = 'fps', fn = function() return fps .. ' fps' end},
+                }
+                local function buildParts(sel)
+                    local out = {}
+                    for _, p in ipairs(WMPARTS) do
+                        if type(sel) ~= 'table' or sel[p.key] then insert(out, p.fn) end
+                    end
+                    return out
+                end
+                local wmGroup = settingsCard:group(function() return ui.mark.on end)
+                wmGroup:dropdown({id = 'cfg_wm_parts', text = 'Watermark Info', multi = true,
+                    options = {'title', 'user', 'display', 'game', 'clock', 'ping', 'fps'},
+                    value = {'title', 'clock', 'fps', 'user'},
+                    tip = 'What to show in the watermark.',
+                    change = function(sel)
+                        ui.mark.parts = buildParts(sel)
+                    end})
+                ui.mark.parts = buildParts(ui.values.cfg_wm_parts)
+
+                local card = page:card({title = cf.title or 'Configs', side = 'right'})
                 local selDD, nameTB, defBtn
                 local function refreshSel()
                     if selDD then selDD:setOptions(cfgList()) end
