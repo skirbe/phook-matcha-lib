@@ -2686,9 +2686,12 @@ local Library = (function()
                 for _, c in ipairs(p.cards) do
                     if c.side == side then
                         if cap == 'cd' and an('cd').c == c and c.fx then
-                            y = y + (c.lastH or 30) + 12
+                            -- the card floats under the cursor and leaves no gap behind
                         else
-                            each(k, function() s[c.id] = F.drawCard(c, x, y - s.off, TOP + ROOM - y) end)
+                            each(k, function()
+                                local ax, ay = expo('cx' .. c.id, x, 16), expo('cy' .. c.id, y, 16)
+                                s[c.id] = F.drawCard(c, ax, ay - s.off, TOP + ROOM - y)
+                            end)
                             k = k + 1
                             y = y + (s[c.id] or 30) + 12
                         end
@@ -2724,6 +2727,9 @@ local Library = (function()
         local fx, fy = c.fx, c.fy
         c.fx, c.fy = nil, nil
         if not p or not fx then return end
+        -- the card glides from where it was dropped to its new place
+        jump('cx' .. c.id, fx)
+        jump('cy' .. c.id, fy)
         local w, h = c.w or 279, c.lastH or 30
         local side = c.side == 'wide' and 'wide' or ((fx + w / 2) < 510 and 'left' or 'right')
         local cards = p.cards
