@@ -128,11 +128,16 @@ local Library = (function()
         F.oops = tostring(v)
     end
 
-    -- a text may be a function; then it is asked every frame
+    -- a text may be a function; asked now and then (10 Hz) so pcall-wrapped getters do not run every frame
+    local strCache = setmetatable({}, {__mode = 'k'})
     local function str(v)
         if type(v) == 'function' then
+            local t0 = os.clock()
+            local c = strCache[v]
+            if c and t0 - c.t < .1 then return c.v end
             local t = F.try(v)
-            if t == nil then return '' end
+            if t == nil then t = '' end
+            strCache[v] = {t = t0, v = t}
             return t
         end
         return v
@@ -862,9 +867,16 @@ local Library = (function()
     -- held: names of the keys that are down; wait: when a held key repeats while typing
     local held, wait = {}, {}
 
+    local keyFn, rbxFn
+    do
+        local ok, v = pcall(function() return iskeypressed end)
+        if ok and type(v) == 'function' and pcall(v, 65) then keyFn = v end
+        local ok2, v2 = pcall(function() return isrbxactive end)
+        if ok2 and type(v2) == 'function' then rbxFn = v2 end
+    end
     function F.isDown(vk)
-        local ok, v = pcall(iskeypressed, vk)
-        return ok and v and true or false
+        if not keyFn then return false end
+        return keyFn(vk) and true or false
     end
 
     -- a key was pressed: bind, open the menu or run a toggle's key, in that order
@@ -1113,7 +1125,12 @@ local Library = (function()
 
     function Item:get()
         if self.read then
-            local v = F.try(self.read)
+            local t0 = os.clock()
+            if not self._rt or t0 - self._rt >= .05 then
+                self._rt = t0
+                self._rv = F.try(self.read)
+            end
+            local v = self._rv
             if v == nil then return self.first end
             return v
         end
@@ -1258,7 +1275,7 @@ local Library = (function()
         if self.k ~= 'label' and self.k ~= 'tabs' then F.log(self, 'v', self:get()) end
         local live = F.live
         F.live = false
-        if self.write then F.try(self.write, v) else ui.values[self.id] = v end
+        if self.write then F.try(self.write, v); self._rt = nil else ui.values[self.id] = v end
         save()
         if not quiet and self.change then F.try(self.change, v, self) end
         F.live = live
@@ -1331,8 +1348,28 @@ local Library = (function()
 
     function F.locked(r)
         local l = r.locked
-        if type(l) == 'function' then l = F.try(l) end
+        if type(l) == 'function' then
+            local t0 = os.clock()
+            if not r._lT or t0 - r._lT >= .1 then
+                r._lT = t0
+                r._lV = F.try(l) or false
+            end
+            return r._lV
+        end
         return l or false
+    end
+
+    -- a `when` function is asked now and then (10 Hz), not every frame
+    function F.whenVal(o)
+        local w = o.when
+        if not w then return true end
+        if type(w) ~= 'function' then return false end
+        local t0 = os.clock()
+        if not o._wT or t0 - o._wT >= .1 then
+            o._wT = t0
+            o._wV = F.try(w) and true or false
+        end
+        return o._wV
     end
 
     -- rows of its own behind the gear of a row: item:settings():slider({...})
@@ -1435,6 +1472,7 @@ local Library = (function()
         local r = setmetatable(assign({k = kind, e = 1}, o or {}), Item)
         uid = uid + 1
         r.uid = uid
+        r._idr, r._idre, r._idfl = 'r' .. uid, 're' .. uid, 'fl' .. uid
         r.born = tick
         r.home = self
         if not r.id then
@@ -1993,7 +2031,7 @@ local Library = (function()
             local e = r.edit and tween('fd' .. r.uid, hv and 1 or 0, T.hover, E.outQuad) or 0
             F.hoverBox(g.L - 6, g.Y + 4, g.R - g.L + 12, 22, T.rField, e)
             for i, l in ipairs(r.edit and {fitText(str(r.text), 12, F.cw - 30)}
-                or wrap(str(r.text), F.cw - 30, 12)) do
+                or wrapOf(r, str(r.text))) do
                 liveText(id .. i, l, g.L, g.Y + 19 + 15 * (i - 1), 12, mixc(c, K.text, e))
             end
             say(hot(g.x + 9, g.y, F.cw - 19, g.h), r.tip or (r.edit and 'Click to change this text.'))
@@ -2272,6 +2310,14 @@ local Library = (function()
             progress = 1}
         -- a field's own height, and what a card with fill has left for it (see F.stretch)
         function F.tall(r) return r.h + (r.more or 0) end
+        -- wrapped label lines, cached per row so rowH does not re-wrap every frame
+        local function wrapOf(r, t)
+            local cw = F.cw - 30
+            if r._wl and r._wt == t and r._ww == cw then return r._wl end
+            local l = wrap(t, cw, 12)
+            r._wt, r._ww, r._wl = t, cw, l
+            return l
+        end
         -- the height a row wants, without the 1 px gap
         local function rowH(r)
             local k = r.k
@@ -2290,7 +2336,7 @@ local Library = (function()
             elseif k == 'button' then
                 return 36
             elseif k == 'label' then
-                return 28 + 15 * (r.edit and 0 or #wrap(str(r.text), F.cw - 30, 12) - 1)
+                return 28 + 15 * (r.edit and 0 or #wrapOf(r, str(r.text)) - 1)
             elseif k == 'tabs' then
                 return 32 + (r.bodyH or 0)
             elseif k == 'group' then
@@ -2306,8 +2352,9 @@ local Library = (function()
         -- rows open fast and settle, and close slowly at first
         stepRows = function(rows)
             for _, r in ipairs(rows) do
-                local on = not r.off and (not r.when or (F.try(r.when) and true or false))
-                r.e = tween('re' .. r.uid, on and 1 or 0, on and T.open or T.close, on and E.outCubic or E.inOutCubic)
+                local on = not r.off and F.whenVal(r)
+                r.e = tween(r._idre or ('re' .. r.uid), on and 1 or 0, on and T.open or T.close,
+                    on and E.outCubic or E.inOutCubic)
                 if r.rows then stepRows(r.rows) end
                 if r.pages then
                     for _, p in ipairs(r.pages) do stepRows(p.rows) end
@@ -2340,7 +2387,7 @@ local Library = (function()
                         end
                         local g = {x = x, L = x + 15, R = x + F.cw - 15, lx = x + 15 + 12 * (r.indent or 0), y = y,
                             Y = round(y), h = h, cy = y + hh / 2, ty = floor(y + .62) + hh / 2 + 5, hv = hv}
-                        begin('r' .. r.uid, F.rowZ or ROWZ)
+                        begin(r._idr or ('r' .. r.uid), F.rowZ or ROWZ)
                         if why then
                             ghost = ghost + 1
                             pushA(.4)
@@ -2348,7 +2395,7 @@ local Library = (function()
                         if BAND[r.k] then
                             fill(x + 9, g.cy - hh / 2, F.cw - 19, hh, T.rItem, K.band, hov(r.uid .. 'b', hv))
                         end
-                        local f = an('fl' .. r.uid)
+                        local f = an(r._idfl or ('fl' .. r.uid))
                         f.t = max(0, (f.t or 0) - dt)
                         fill(x + 9, g.cy - hh / 2, F.cw - 19, hh, T.rItem, acc, .22 * clamp(f.t))
                         if HAND[r.k] and (r.k ~= 'progress' or ui.pinned) and rpress(hv) or F.openFor == r and not why
@@ -3673,12 +3720,15 @@ local Library = (function()
             return to, at
         end
         function F.guides()
+            local l = F.lines
+            if not l and not F.guidesOn then return end
             begin('guides', OZ.widget - 20)
-            local l = F.lines or {}
+            local any = false
             for i = 1, 2 do
                 local a = an('gl' .. i)
-                if l[i] then a.p = round(l[i]) end
-                local e = tween('gla' .. i, l[i] and 1 or 0, 120)
+                if l and l[i] then a.p = round(l[i]) end
+                local e = tween('gla' .. i, l and l[i] and 1 or 0, 120)
+                if e > .002 then any = true end
                 if i == 1 then
                     fill(a.p or 0, 0, 1, H, 0, acc, .5 * e)
                 else
@@ -3687,25 +3737,38 @@ local Library = (function()
             end
             finish()
             F.lines = nil
+            F.guidesOn = any
         end
         local wm = {}
+        local ckT, ckS = -9, ''
         function F.clock()
-            local t = os.date('%I:%M')
-            return (t:gsub('^0', ''))
+            local t0 = os.clock()
+            if t0 - ckT >= 1 then
+                ckT = t0
+                ckS = os.date('%I:%M'):gsub('^0', '')
+            end
+            return ckS
         end
         -- watermark: placed once, 24 px from the right; afterwards its left edge stays and the width follows the texts
         function F.watermark()
             local o = ui.mark
             local a = tween('wmA', o.on and 1 or 0, T.menu)
             o.rect = nil
-            if a <= 0 then return end
-            local list, want = {}, 17
-            for i, p in ipairs(o.parts) do
-                local t = tostring(str(p))
-                if t ~= '' then
-                    insert(list, {t, i > 1 and 10 or 12, i > 1 and 17 or 18, i > 1 and K.text or acc})
-                    want = want + 17 + tw(t, i > 1 and 10 or 12)
+            if a <= 0 then return 0 end
+            local list, want = wm.list, wm.want
+            -- the part texts (clock, ping, fps, user...) are rebuilt 5 times a second, not every frame
+            if not list or wm.n ~= #o.parts or now - (wm.t or -9) >= .2 then
+                wm.t = now
+                wm.n = #o.parts
+                list, want = {}, 17
+                for i, p in ipairs(o.parts) do
+                    local t = tostring(str(p))
+                    if t ~= '' then
+                        insert(list, {t, i > 1 and 10 or 12, i > 1 and 17 or 18, i > 1 and K.text or acc})
+                        want = want + 17 + tw(t, i > 1 and 10 or 12)
+                    end
                 end
+                wm.list, wm.want = list, want
             end
             if not wm.w or wm.W ~= W or fps == 0 then
                 wm.W = W
@@ -3734,6 +3797,7 @@ local Library = (function()
             finish()
             popA()
             popO()
+            return a
         end
         F.told = {}
         function F.forget(k)
@@ -3771,8 +3835,8 @@ local Library = (function()
             return self
         end
         function F.drawWidget(w, z)
-            local a, st = tween('wv' .. w.id, (w.on and ui.widgetsOn and (not w.when or F.try(w.when))) and 1 or 0,
-                T.menu), an('wr' .. w.id)
+            local a, st = tween(w._idv or ('wv' .. w.id), (w.on and ui.widgetsOn and F.whenVal(w)) and 1 or 0,
+                T.menu), an(w._idr or ('wr' .. w.id))
             w.rect = nil
             if a <= 0 then
                 if w.gone then
@@ -3783,32 +3847,43 @@ local Library = (function()
                         AN[k .. w.id] = nil
                     end
                 end
-                return
+                return 0
             end
             st.m = st.m or {}
-            local y, wide = 0, tw(str(w.title), 12) + 24
-            local list, seenK = str(w.rows), {}
-            for i, r in ipairs(type(list) == 'table' and list or {}) do
-                if type(r) == 'string' then r = {text = r} end
-                local k = r.key or (r.left and 'l' .. r.left or 't' .. i)
-                while seenK[k] do k = k .. '+' end
-                seenK[k] = true
-                local q = nil
-                for _, v in ipairs(st.m) do
-                    if v.k == k then q = v end
+            st.map = st.map or {}
+            -- rebuild the row list every frame only while fading; when fully shown, 10 times a second
+            local refreshed = a < 1 or now - (st.t or -9) >= .1
+            local y, wide
+            if refreshed then
+                st.t = now
+                for _, q in ipairs(st.m) do q.live = false end
+                y, wide = 0, tw(str(w.title), 12) + 24
+                local list, seenK = str(w.rows), {}
+                for i, r in ipairs(type(list) == 'table' and list or {}) do
+                    if type(r) == 'string' then r = {text = r} end
+                    local k = r.key or (r.left and 'l' .. r.left or 't' .. i)
+                    while seenK[k] do k = k .. '+' end
+                    seenK[k] = true
+                    local q = st.map[k]
+                    if not q then
+                        q = {k = k, a = 0, y = y - 4}
+                        q.wn, q.wb, q.wq = 'wn' .. w.id .. k, 'wb' .. w.id .. k, 'wq' .. w.id .. k
+                        insert(st.m, q)
+                        st.map[k] = q
+                    end
+                    q.r = r
+                    q.to = y
+                    q.live = true
+                    y = y + (r.graph and 58 or r.bar and 26 or r.text and 16 or 19)
+                    if r.left then r.left = tostring(r.left) end
+                    if r.right ~= nil then r.right = tostring(r.right) end
+                    wide = max(wide, 24 + (r.left and tw(r.left, 10) + tw(r.right or '', 10) + 22
+                        or tw(tostring(r.text or ''), 10)))
                 end
-                if not q then
-                    q = {k = k, a = 0, y = y - 4}
-                    insert(st.m, q)
-                end
-                q.r = r
-                q.to = y
-                q.live = true
-                y = y + (r.graph and 58 or r.bar and 26 or r.text and 16 or 19)
-                if r.left then r.left = tostring(r.left) end
-                if r.right ~= nil then r.right = tostring(r.right) end
-                wide = max(wide, 24 + (r.left and tw(r.left, 10) + tw(r.right or '', 10) + 22
-                    or tw(tostring(r.text or ''), 10)))
+                st.y, st.wide = y, wide
+            else
+                for _, q in ipairs(st.m) do q.live = true end
+                y, wide = st.y or 0, st.wide or 0
             end
             local h, ww = round(expo('wh' .. w.id, 33 + (y > 0 and y + 8 or 0), 16)),
                 round(expo('ww' .. w.id, w.w or clamp(wide, 130, 280), 16))
@@ -3835,16 +3910,16 @@ local Library = (function()
                 q.y = q.y + (q.to - q.y) * (1 - exp(-16 * dt))
                 if not q.live and q.a < .02 then
                     remove(st.m, i)
+                    st.map[q.k] = nil
                     F.forget(w.id .. q.k)
                 end
             end
             for _, q in ipairs(st.m) do
-                q.live = false
                 local r, ry, f = q.r, 37 + round(q.y), clamp(q.a * 1.02)
                 if r.text then
                     text(fitText(r.text, 10, ww - 24), 12, ry + 11, 10, r.color or K.dim, f)
                 else
-                    local o, c = tween('wn' .. w.id .. q.k, r.on == false and 0 or 1, T.text), r.color or acc
+                    local o, c = tween(q.wn or ('wn' .. w.id .. q.k), r.on == false and 0 or 1, T.text), r.color or acc
                     local rt = fitText(r.right or '', 10, ww - 34 - min(tw(r.left, 10), (ww - 34) * .4))
                     text(fitText(r.left, 10, ww - 34 - tw(rt, 10)), 12, ry + 12, 10, mixc(K.low, K.text, o), f)
                     textR(rt, ww - 12, ry + 12, 10, mixc(K.low, (r.on == nil and not r.color) and K.dim or c, o), f)
@@ -3853,12 +3928,12 @@ local Library = (function()
                         local v = F.sample(q.s, r.graph, r.every or .2)
                         panel(12, ry + 18, ww - 24, 34, 3, K.field, K.line, f)
                         pushA(f)
-                        F.plot('wq' .. w.id .. q.k, q.s, 13, ry + 20, ww - 26, 31, c, r.min, r.max)
+                        F.plot(q.wq or ('wq' .. w.id .. q.k), q.s, 13, ry + 20, ww - 26, 31, c, r.min, r.max)
                         popA()
                     end
                     if r.bar then
                         fill(12, ry + 18, ww - 24, 3, 1, K.track, f)
-                        fill(12, ry + 18, (ww - 24) * expo('wb' .. w.id .. q.k, clamp(r.bar), 14), 3, 1, c, f)
+                        fill(12, ry + 18, (ww - 24) * expo(q.wb or ('wb' .. w.id .. q.k), clamp(r.bar), 14), 3, 1, c, f)
                     end
                 end
             end
@@ -3867,6 +3942,7 @@ local Library = (function()
             if topW ~= w then ghost = ghost - 1 end
             popA()
             popO()
+            return a
         end
         -- the list of every key that is set; lit while its row is active
         -- as many keys as fit into a widget, then +n
@@ -4650,9 +4726,19 @@ local Library = (function()
         end
     end
 
+    local camAt, vpAt = -9, -9
     function F.fit()
-        local c = workspace.CurrentCamera
-        local v = c and c.ViewportSize
+        local c = F.cam
+        if not c or now - camAt > 1 then
+            camAt = now
+            local ok, q = pcall(function() return workspace.CurrentCamera end)
+            if ok and q then F.cam, c = q, q end
+        end
+        if c and now - vpAt >= .25 then
+            vpAt = now
+            F.vp = c.ViewportSize
+        end
+        local v = c and F.vp
         if v and v.X > 0 and (v.X ~= W or v.Y ~= H) then
             W, H = v.X, v.Y
             for _, q in ipairs(ORDER) do F.closePopup(q) end
@@ -4716,9 +4802,7 @@ local Library = (function()
         end
         M.moved = lx ~= M.x or ly ~= M.y
         local act = true
-        pcall(function()
-            if isrbxactive then act = isrbxactive() and true or false end
-        end)
+        if rbxFn then act = rbxFn() and true or false end
         if not act then
             focus = false
             held = {}
@@ -4791,7 +4875,10 @@ local Library = (function()
             held.RMB = nil
         end
         oldR = Rb
-        local shift, ctrl = F.isDown(160) or F.isDown(161), F.isDown(162) or F.isDown(163)
+        local shift, ctrl = false, false
+        if ed or listen then
+            shift, ctrl = F.isDown(160) or F.isDown(161), F.isDown(162) or F.isDown(163)
+        end
         for name in pairs(names) do
             local vk = name ~= 'RMB' and VK[name]
             if vk then
@@ -4857,13 +4944,22 @@ local Library = (function()
             end
         end
         -- the wheel cannot be read, but its button can: hold it and move
-        local taken = ui.key == 'MMB'
-        for _, l in pairs(ui.keys) do
-            for _, b in ipairs(l) do taken = taken or b.key == 'MMB' end
-        end
-        if ui.open and not listen and not taken and F.isDown(VK.MMB) then
-            if M.pan and M.y ~= ly then M.wheel = (M.y - ly) * 2 / ui.scale end
-            M.pan = true
+        if ui.open and not listen then
+            local taken = ui.key == 'MMB'
+            if not taken then
+                for _, l in pairs(ui.keys) do
+                    for _, b in ipairs(l) do
+                        if b.key == 'MMB' then taken = true; break end
+                    end
+                    if taken then break end
+                end
+            end
+            if not taken and F.isDown(VK.MMB) then
+                if M.pan and M.y ~= ly then M.wheel = (M.y - ly) * 2 / ui.scale end
+                M.pan = true
+            else
+                M.pan = false
+            end
         else
             M.pan = false
         end
@@ -4979,6 +5075,32 @@ local Library = (function()
         tick = tick + 1
         F.live = ui.open
         F.poll()
+        if F.fastIdle and not ui.open and not ed and not listen and not F.wantFind
+            and not PO.ask.open and not PO.list.open and not PO.pick.open and not PO.row.open
+            and not PO.acct.open and #notes == 0 and not ui.mark.on and not F.wAny and not F.wFade then
+            local wOn = false
+            for _, w in ipairs(ui.widgets) do
+                if w.on then wOn = true; break end
+            end
+            if not wOn then
+                F.fitT = (F.fitT or 0) + d
+                if F.fitT >= .5 then
+                    F.fitT = 0
+                    F.fit()
+                end
+                -- drop a keyless entry left behind when the menu closed during key listening
+                for _, l in pairs(ui.keys) do
+                    for i = #l, 1, -1 do
+                        if not l[i].key then remove(l, i) end
+                    end
+                end
+                topL, ghost, tip = -9, 0, nil
+                F.live = false
+                M.press, M.rpress, M.dbl, M.wheel = false, false, false, 0
+                return
+            end
+        end
+        F.fastIdle = false
         F.fit()
         local clicked = M.press or M.rpress
         gx, gy, sc, alpha, layer, ghost, tip, used = 0, 0, 1, 1, 0, 0, nil, false
@@ -5001,15 +5123,25 @@ local Library = (function()
         layer = LAY.widget
         local list = assign({}, ui.widgets)
         local wz = OZ.widget
+        local anyVis, anyFade = false, false
         for _, w in ipairs(list) do
-            F.drawWidget(w, wz)
+            local wa = F.drawWidget(w, wz)
+            if wa and wa > 0 then
+                anyVis = true
+                if wa < 1 then anyFade = true end
+            end
             local q = scopes['w' .. w.id]
             wz = min(wz + (q and q.n or 0), OZ.mark - 80)
         end
         if topW ~= ui.mark then ghost = ghost + 1 end
-        F.watermark()
+        local ma = F.watermark()
+        if ma and ma > 0 then
+            anyVis = true
+            if ma < 1 then anyFade = true end
+        end
         if topW ~= ui.mark then ghost = ghost - 1 end
         F.guides()
+        if F.guidesOn then anyVis = true end
         layer = 0
         if tick % 4 == 0 then F.cycle() end
         if A > 0 then F.window(A, s) end
@@ -5036,9 +5168,13 @@ local Library = (function()
         gx, gy, sc = 0, 0, 1
         layer = LAY.note
         F.drawNotes()
+        if #notes > 0 then anyVis = true end
         layer = 0
         F.tooltip(clicked)
         F.sweep()
+        F.wAny, F.wFade = anyVis, anyFade
+        F.fastIdle = (not ui.open) and A <= .001 and not anyVis and not anyFade
+            and not F.guidesOn and #notes == 0 and not ed and not listen
         M.press = false
         M.rpress = false
         M.dbl = false
@@ -5185,6 +5321,7 @@ local Library = (function()
         end
         while used() do n = n + 1 end
         local w = setmetatable(assign({id = 'w' .. n, title = 'Widget', on = true}, o), Widget)
+        w._idv, w._idr = 'wv' .. w.id, 'wr' .. w.id
         local s = saved.widgets and saved.widgets[w.id]
         if s then
             w.x = s.x
