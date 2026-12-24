@@ -4569,7 +4569,7 @@ local Library = (function()
             for _, q in ipairs(ORDER) do F.closePopup(q) end
             -- a small window shrinks the menu, a bigger one gives the size back
             if ui.scale ~= ui.fitted then ui.big = ui.scale end
-            ui.scale = min(ui.big, max(.4, floor(min(W / menuW, H / menuH) * 20) / 20))
+            ui.scale = min(ui.big, max(.4, floor(min(W / menuW, H / menuH) * 100) / 100))
             ui.fitted = ui.scale
         end
         if not menu or menu.auto then
@@ -4852,8 +4852,8 @@ local Library = (function()
             menu.auto = false
         end
         if cap == 'grip' then
-            local v = clamp(round(((M.x - menu.x) / menuW + (M.y - menu.y) / menuH) / 2 * 20) / 20, .7,
-                min(1.5, max(.7, floor(min((W - menu.x) / menuW, (H - menu.y) / menuH) * 20) / 20)))
+            local v = clamp(round(((M.x - menu.x) / menuW + (M.y - menu.y) / menuH) / 2 * 100) / 100, .7,
+                min(1.5, max(.7, floor(min((W - menu.x) / menuW, (H - menu.y) / menuH) * 100) / 100)))
             if v ~= ui.scale then
                 ui.scale = v
                 menu.auto = false
@@ -5338,6 +5338,29 @@ local Library = (function()
     -- o: title, user, status, key, theme, accent, scale, cfg (your own table for the values), store (name of the file the state is kept in), block (false: the game keeps its input)
     local function create(o)
         o = o or {}
+        local player = game:GetService('Players').LocalPlayer
+        if player then
+            -- Automatically use the Roblox username
+            if o.user == nil then
+                o.user = player.Name
+            end
+            -- Automatically retrieve the Roblox profile picture
+            if o.avatar == nil then
+                pcall(function()
+                    local apiUrl = 'https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='
+                        .. tostring(player.UserId)
+                        .. '&size=150x150&format=Png&isCircular=false'
+
+                    local response = httpget(apiUrl)
+                    local data = game:GetService('HttpService'):JSONDecode(response)
+
+                    assert(data.data and data.data[1] and data.data[1].imageUrl,
+                        'Avatar URL not found')
+
+                    o.avatar = httpget(data.data[1].imageUrl)
+                end)
+            end
+        end
         assert(not ui.conn, NAME .. ': load the library again before a second create')
         local old = _G[NAME .. '_ui']
         if old then
