@@ -2508,7 +2508,7 @@ local Library = (function()
         end
     end
 
-    function F.drawCard(c, x, y, room)
+    function F.drawCard(c, x, y, room, z)
         local id, cw, wide = c.id, F.cw, c.side == 'wide'
         local fills = c.fill and not wide
         if c.tab then
@@ -2524,7 +2524,8 @@ local Library = (function()
         local h = expo('ch' .. id, c.open and fullH or 30, T.cardK)
         if wide and c.fill and c.open then h = min(h, fullH) end
         h = round(h)
-        begin('c' .. id, 200)
+        c.rect, c.w, c.lastH = {x, y, cw, h}, cw, h
+        begin('c' .. id, z or 200)
         panel(x, y, cw, h, T.rBox, K.bg, K.line)
         local hc = hot(x + cw - 28, y, 28, 30)
         local e = expo('hd' .. id, hot(x, y, cw - 28, 30) and 1 or 0, 17)
@@ -2568,10 +2569,21 @@ local Library = (function()
         else
             liveText('ct' .. id, fitText(str(c.title) or '', 12, cw - 55), x + 12, y + 20, 12, K.text)
         end
+        local gh = hot(x + cw - 46, y, 18, 30)
+        local ge = tween('gd' .. id, (gh or (cap == 'cd' and an('cd').c == c)) and 1 or 0, T.hover)
+        local gc = mixc(mixc(K.dots, K.text, e), K.text, ge)
+        for i = 0, 5 do fill(x + cw - 38 + (i % 2) * 4, y + 10 + floor(i / 2) * 4, 2, 2, 0, gc, 1) end
+        say(gh, 'Drag to move.')
+        if press(gh) then
+            local st = an('cd')
+            st.c = c
+            st.ox = mx() - x
+            st.oy = my() - y
+            cap = 'cd'
+        end
         F.arrow(x + cw - 15.5, y + 15.5, turn, mixc(K.icon, K.text, q))
         if press(hc) then c:fold() end
         say(hc, c.open and 'Fold this card.' or 'Open this card.')
-        for i = 0, 5 do fill(x + cw - 38 + (i % 2) * 4, y + 10 + floor(i / 2) * 4, 2, 2, 0, K.dots, e) end
         fill(x + 1, y + 30, cw - 2, 1, 0, K.line, clamp((h - 30) / 12))
         if h > 31 then
             pushClip(x + 1, y + (c.tab and 31 or 30), cw - 2, h - 31)
@@ -2622,6 +2634,30 @@ local Library = (function()
     local COL = {left = {221, 279}, right = {520, 279}, wide = {221, 578}}
 
     function F.drawPage(p, each)
+        local ord = saved.order and saved.order[p.id]
+        if ord and not p.ordered then
+            p.ordered = true
+            local pos, sd, idx = {}, {}, {}
+            for i, o in ipairs(ord) do
+                if type(o) == 'table' and o.id then
+                    pos[o.id] = i
+                    sd[o.id] = o.side
+                end
+            end
+            for i, q in ipairs(p.cards) do idx[q.id] = i end
+            for _, q in ipairs(p.cards) do
+                if sd[q.id] == 'left' or sd[q.id] == 'right' or (sd[q.id] == 'wide' and p.wide) then
+                    q.side = sd[q.id]
+                end
+            end
+            table.sort(p.cards, function(a, b)
+                local pa, pb = pos[a.id], pos[b.id]
+                if pa and pb then return pa < pb end
+                if pa then return true end
+                if pb then return false end
+                return (idx[a.id] or 0) < (idx[b.id] or 0)
+            end)
+        end
         local k, all, low, off = 0, p.wide, TOP, {}
         for _, side in ipairs({'left', 'right'}) do
             local key = all and 'all' or side
@@ -2649,9 +2685,13 @@ local Library = (function()
                 F.cw = w
                 for _, c in ipairs(p.cards) do
                     if c.side == side then
-                        each(k, function() s[c.id] = F.drawCard(c, x, y - s.off, TOP + ROOM - y) end)
-                        k = k + 1
-                        y = y + (s[c.id] or 30) + 12
+                        if cap == 'cd' and an('cd').c == c and c.fx then
+                            y = y + (c.lastH or 30) + 12
+                        else
+                            each(k, function() s[c.id] = F.drawCard(c, x, y - s.off, TOP + ROOM - y) end)
+                            k = k + 1
+                            y = y + (s[c.id] or 30) + 12
+                        end
                     end
                 end
                 F.cw = 279
@@ -2667,6 +2707,49 @@ local Library = (function()
                 end
             end
         end
+        if cap == 'cd' then
+            local dc = an('cd').c
+            if dc and dc.fx and dc.page == p then
+                local keepCw, keepZ = F.cw, F.rowZ
+                F.cw = dc.w or 279
+                F.rowZ = 650
+                F.drawCard(dc, dc.fx, dc.fy, 500, 600)
+                F.cw, F.rowZ = keepCw, keepZ
+            end
+        end
+    end
+    -- dragging a card by its dots: it follows the cursor and snaps into the nearest column when dropped
+    function F.snapCard(c)
+        local p = c.page
+        local fx, fy = c.fx, c.fy
+        c.fx, c.fy = nil, nil
+        if not p or not fx then return end
+        local w, h = c.w or 279, c.lastH or 30
+        local side = c.side == 'wide' and 'wide' or ((fx + w / 2) < 510 and 'left' or 'right')
+        local cards = p.cards
+        local i = index(cards, c)
+        if i then remove(cards, i) end
+        c.side = side
+        local cy, before = fy + h / 2, nil
+        for _, q in ipairs(cards) do
+            if q.side == side and q.rect and q.rect[2] + q.rect[4] / 2 > cy then
+                before = q
+                break
+            end
+        end
+        if before then
+            insert(cards, index(cards, before), c)
+        else
+            local j = 0
+            for n, q in ipairs(cards) do
+                if q.side == side then j = n end
+            end
+            insert(cards, j + 1, c)
+        end
+        local ord = {}
+        for _, q in ipairs(cards) do insert(ord, {id = q.id, side = q.side}) end
+        saved.order = saved.order or {}
+        saved.order[p.id] = ord
     end
     local shownPage, pageT, leaving = nil, 1e9, 0
 
@@ -4859,6 +4942,24 @@ local Library = (function()
                 menu.auto = false
             end
         end
+        if cap == 'cd' then
+            local st = an('cd')
+            local c = st.c
+            if c then
+                if M.down then
+                    local s = ui.scale
+                    c.fx = clamp((M.x - menu.x) / s - st.ox, 4, max(4, menuW - (c.w or 279) - 4))
+                    c.fy = clamp((M.y - menu.y) / s - st.oy, 4, max(4, menuH - 34))
+                else
+                    F.snapCard(c)
+                    st.c = nil
+                    cap = nil
+                    save()
+                end
+            else
+                cap = nil
+            end
+        end
         if not M.down and cap then
             if cap == 'menu' or cap == 'grip' then save() end
             cap = nil
@@ -5157,7 +5258,7 @@ local Library = (function()
             keys = self.keys, colors = self.colors, saved = self.saved, pins = self.pins, theme = self.theme,
             accent = self.accent, custom = self.custom, scale = self.scale == self.fitted and self.big or self.scale,
             key = self.key, page = self.page and self.page.id, folds = folds, tabs = tabs, menu = menu, widgets = w,
-            mark = {x = self.mark.x, y = self.mark.y, on = self.mark.on}})
+            order = saved.order, mark = {x = self.mark.x, y = self.mark.y, on = self.mark.on}})
     end
 
     -- after your own code loaded something
@@ -5209,6 +5310,8 @@ local Library = (function()
             if s.mark.on ~= nil then self.mark.on = s.mark.on end
         end
         if s.saved then self.saved = copy(s.saved) end
+        if s.order then saved.order = copy(s.order) end
+        for _, p in ipairs(self.pages) do p.ordered = nil end
         if type(s.pins) == 'table' then self.pins = copy(s.pins) end
         if s.scale then self.scale = clamp(s.scale, .7, 1.5) end
         for _, k in ipairs({'keyNotes', 'widgetsOn'}) do
@@ -5292,6 +5395,7 @@ local Library = (function()
         end
         for k, t in pairs({values = 'table', keys = 'table', colors = 'table', folds = 'table', tabs = 'table',
             widgets = 'table', menu = 'table', mark = 'table', saved = 'table', pins = 'table', accent = 'table',
+            order = 'table',
             scale = n, theme = 'string', key = 'string'}) do
             if type(s[k]) ~= t then s[k] = nil end
         end
