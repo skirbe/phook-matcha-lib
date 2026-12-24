@@ -5552,11 +5552,12 @@ local Library = (function()
                     if p.id == (cf.id or 'configs') then page = p end
                 end
                 if not page then
-                    page = ui:addPage({id = cf.id or 'configs', name = cf.name or 'Configs',
+                    -- id stays 'configs' so previously saved page state still resolves
+                    page = ui:addPage({id = cf.id or 'configs', name = cf.name or 'Settings',
                         icon = cf.icon or 'configs', group = cf.group or 'Menu'})
                 end
-                -- settings card on the left: keybind list + watermark
-                local settingsCard = page:card({title = cf.settingsTitle or 'Settings'})
+                -- menu card on the left: keybind list + watermark
+                local settingsCard = page:card({title = cf.settingsTitle or 'Menu'})
                 local kl
                 for _, w in ipairs(ui.widgets) do
                     if w.id == 'keys' then kl = w end
@@ -5580,15 +5581,15 @@ local Library = (function()
                         return ok and v and tostring(v) or str(ui.user)
                     end},
                     {key = 'game', fn = function()
-                        local ok, v = pcall(function() return game.Name end)
+                        local ok, v = pcall(getgamename)
                         if ok and v and v ~= '' then return tostring(v) end
+                        local ok2, v2 = pcall(function() return game.Name end)
+                        if ok2 and v2 and v2 ~= '' then return tostring(v2) end
                         return tostring(game.PlaceId or '')
                     end},
                     {key = 'clock', fn = F.clock},
                     {key = 'ping', fn = function()
-                        local ok, v = pcall(function()
-                            return game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue()
-                        end)
+                        local ok, v = pcall(GetPingValue)
                         if ok and tonumber(v) then return round(v) .. ' ping' end
                         return ''
                     end},
@@ -5602,6 +5603,29 @@ local Library = (function()
                     return out
                 end
                 local wmGroup = settingsCard:group(function() return ui.mark.on end)
+                local sess
+                for _, w in ipairs(ui.widgets) do
+                    if w.id == 'session' then sess = w end
+                end
+                if not sess then
+                    sess = ui:addWidget({id = 'session', title = 'Session', on = false, x = 20, y = 120, rows = function()
+                        local tt, n = math.floor(os.clock()), 0
+                        for _, r in ipairs(ui.order) do
+                            if r.k == 'toggle' and r:get() then n = n + 1 end
+                        end
+                        return {{left = 'Time', right = math.floor(tt / 60) .. ':' .. string.format('%02d', tt % 60),
+                            color = ui.draw.colors.text}, {left = 'Rows switched on', right = tostring(n)},
+                            {left = 'Volume', right = math.floor((ui.values.volume or 0) + .5) .. ' %',
+                            bar = (ui.values.volume or 0) / 100},
+                            {left = 'Menu', right = string.format('%.2f ms', ui:stats().ms), graph = function()
+                            return ui:stats().ms
+                        end}}
+                    end})
+                end
+                wmGroup:toggle({id = 'cfg_session', text = 'Session Info',
+                    read = function() return sess.on end,
+                    write = function(v) sess:show(v) end,
+                    tip = 'Shows a session info widget on screen.'})
                 wmGroup:dropdown({id = 'cfg_wm_parts', text = 'Watermark Info', multi = true,
                     options = {'title', 'user', 'display', 'game', 'clock', 'ping', 'fps'},
                     value = {'title', 'clock', 'fps', 'user'},
