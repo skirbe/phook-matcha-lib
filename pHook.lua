@@ -5653,7 +5653,7 @@ local Library = (function()
                         refreshDef()
                     end})
                 nameTB = card:textbox({id = 'cfg_name', text = 'Name', placeholder = 'config name...',
-                    value = 'journal', max = 60})
+                    value = '', max = 60})
                 card:button({id = 'cfg_save', text = 'Save', click = function()
                     local nm = ui.values.cfg_name
                     if type(nm) ~= 'string' or nm == '' then
