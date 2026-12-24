@@ -5585,14 +5585,16 @@ local Library = (function()
     -- o: title, user, status, key, theme, accent, scale, cfg (your own table for the values), store (name of the file the state is kept in), block (false: the game keeps its input)
     local function create(o)
         o = o or {}
-        local player = game:GetService('Players').LocalPlayer
+        -- the library fills user and avatar by itself when the script does not pass them
+        local playersSvc = game:GetService('Players') or game.Players
+        local player = playersSvc and playersSvc.LocalPlayer
         if player then
             -- Automatically use the Roblox username
             if o.user == nil then
                 o.user = player.Name
             end
-            -- Automatically retrieve the Roblox profile picture
-            if o.avatar == nil then
+            -- Automatically retrieve the Roblox profile picture (blocking, once, at create)
+            if o.avatar == nil and player.UserId then
                 pcall(function()
                     local apiUrl = 'https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='
                         .. tostring(player.UserId)
@@ -5619,10 +5621,31 @@ local Library = (function()
         if o.colors then F.paint = o.colors end
         for _, t in ipairs(o.themes or {}) do F.addTheme(t[1], t[2], t[3]) end
         if o.cfg then ui.values = o.cfg end
+
+        -- one folder per game: <folder>/<game>/configs and <folder>/<game>/<store>.json
+        local function pickGame(g)
+            if type(g) == 'function' then
+                local ok, v = pcall(g)
+                if ok then g = v end
+            end
+            if g == nil or g == '' then
+                local ok, v = pcall(function() return getgamename and getgamename() end)
+                if ok and type(v) == 'string' and v ~= '' then g = v end
+            end
+            g = tostring(g or 'Unknown')
+            g = g:gsub('[\\/:*?"<>|]', ''):gsub('^%s+', ''):gsub('%s+$', '')
+            if g == '' then g = 'Unknown' end
+            return g
+        end
+        local baseDir = o.folder or NAME
+        local gameDir = baseDir .. '/' .. pickGame(o.game)
+        ui.gameDir = gameDir
+
         if o.store then
-            local dir = o.folder or NAME
+            local dir = gameDir
             storeFile = dir .. '/' .. o.store .. '.json'
             pcall(function()
+                if not isfolder(baseDir) then makefolder(baseDir) end
                 if not isfolder(dir) then makefolder(dir) end
             end)
             pcall(function()
@@ -5656,7 +5679,7 @@ local Library = (function()
         local cfgInit, cfgSetup = false, nil
         if o.configs ~= false then
             local cf = type(o.configs) == 'table' and o.configs or {}
-            local cfgFolder = cf.folder or (o.folder or NAME)
+            local cfgFolder = cf.folder or gameDir
             local cfgDir = cfgFolder .. '/configs'
             local function cfgPath(n) return cfgDir .. '/' .. n .. '.json' end
             local function defPath() return cfgDir .. '/default.txt' end
@@ -5681,6 +5704,7 @@ local Library = (function()
             end
             cfgSetup = function()
                 pcall(function()
+                    if not isfolder(baseDir) then makefolder(baseDir) end
                     if not isfolder(cfgFolder) then makefolder(cfgFolder) end
                     if not isfolder(cfgDir) then makefolder(cfgDir) end
                 end)
