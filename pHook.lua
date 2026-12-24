@@ -5516,7 +5516,158 @@ local Library = (function()
             if saved.mark.on ~= nil then ui.mark.on = saved.mark.on end
         end
         F.applyTheme()
+        local cfgInit, cfgSetup = false, nil
+        if o.configs ~= false then
+            local cf = type(o.configs) == 'table' and o.configs or {}
+            local cfgFolder = cf.folder or (o.folder or NAME)
+            local cfgDir = cfgFolder .. '/configs'
+            local function cfgPath(n) return cfgDir .. '/' .. n .. '.json' end
+            local function defPath() return cfgDir .. '/default.txt' end
+            local function cfgList()
+                local out = {}
+                pcall(function()
+                    for _, f in ipairs(listfiles(cfgDir) or {}) do
+                        local base = f:match('([^/\\]+)$') or f
+                        local n = base:match('^(.+)%.json$')
+                        if n then insert(out, n) end
+                    end
+                end)
+                table.sort(out)
+                return out
+            end
+            local function cfgDefault()
+                local n = ''
+                pcall(function()
+                    if isfile(defPath()) then n = readfile(defPath()) or '' end
+                end)
+                return n ~= '' and n or nil
+            end
+            cfgSetup = function()
+                pcall(function()
+                    if not isfolder(cfgFolder) then makefolder(cfgFolder) end
+                    if not isfolder(cfgDir) then makefolder(cfgDir) end
+                end)
+                local page
+                for _, p in ipairs(ui.pages) do
+                    if p.id == (cf.id or 'configs') then page = p end
+                end
+                if not page then
+                    page = ui:addPage({id = cf.id or 'configs', name = cf.name or 'Configs',
+                        icon = cf.icon or 'configs', group = cf.group or 'Menu'})
+                end
+                local card = page:card({title = cf.title or 'Configs'})
+                local selDD, nameTB, defBtn
+                local function refreshSel()
+                    if selDD then selDD:setOptions(cfgList()) end
+                end
+                local function refreshDef()
+                    if defBtn then
+                        local cur = ui.values.cfg_selected
+                        defBtn:setText(cur and cur ~= '' and cur == cfgDefault() and 'Remove Default'
+                            or 'Make Default')
+                    end
+                end
+                selDD = card:dropdown({id = 'cfg_selected', text = 'Configs', options = cfgList(),
+                    change = function(v)
+                        if nameTB and v and v ~= '' then nameTB:set(v) end
+                        refreshDef()
+                    end})
+                nameTB = card:textbox({id = 'cfg_name', text = 'Name', placeholder = 'config name...',
+                    value = 'journal', max = 60})
+                card:button({id = 'cfg_save', text = 'Save', click = function()
+                    local nm = ui.values.cfg_name
+                    if type(nm) ~= 'string' or nm == '' then
+                        ui:notify({title = 'Configs', text = 'Enter a config name first.',
+                            kind = 'warn', tag = 'cfg'})
+                        return
+                    end
+                    local ok = pcall(function()
+                        writefile(cfgPath(nm), game:GetService('HttpService'):JSONEncode(ui:export()))
+                    end)
+                    if ok then
+                        refreshSel()
+                        selDD:set(nm)
+                        refreshDef()
+                        ui:notify({title = 'Configs', text = 'Saved ' .. nm, kind = 'ok', tag = 'cfg'})
+                    else
+                        ui:notify({title = 'Configs', text = 'Failed to save ' .. nm,
+                            kind = 'bad', tag = 'cfg'})
+                    end
+                end})
+                card:button({id = 'cfg_load', text = 'Load', click = function()
+                    local nm = ui.values.cfg_selected
+                    local p = nm and nm ~= '' and cfgPath(nm)
+                    if p and isfile(p) then
+                        local ok, data = pcall(function()
+                            return game:GetService('HttpService'):JSONDecode(readfile(p))
+                        end)
+                        if ok and ui:import(data) then
+                            ui:notify({title = 'Configs', text = 'Loaded ' .. nm,
+                                kind = 'ok', tag = 'cfg'})
+                        else
+                            ui:notify({title = 'Configs', text = 'Failed to load ' .. nm,
+                                kind = 'bad', tag = 'cfg'})
+                        end
+                    else
+                        ui:notify({title = 'Configs', text = 'No config selected.',
+                            kind = 'warn', tag = 'cfg'})
+                    end
+                end})
+                card:button({id = 'cfg_delete', text = 'Delete', danger = true,
+                    confirm = 'Delete this config?', yes = 'Delete', click = function()
+                    local nm = ui.values.cfg_selected
+                    local p = nm and nm ~= '' and cfgPath(nm)
+                    if p and isfile(p) then
+                        pcall(function() delfile(p) end)
+                        if nm == cfgDefault() then pcall(function() delfile(defPath()) end) end
+                        refreshSel()
+                        selDD:set('')
+                        refreshDef()
+                        ui:notify({title = 'Configs', text = 'Deleted ' .. nm,
+                            kind = 'off', tag = 'cfg'})
+                    else
+                        ui:notify({title = 'Configs', text = 'No config selected.',
+                            kind = 'warn', tag = 'cfg'})
+                    end
+                end})
+                defBtn = card:button({id = 'cfg_default', text = 'Make Default', click = function()
+                    local nm = ui.values.cfg_selected
+                    if type(nm) ~= 'string' or nm == '' or not isfile(cfgPath(nm)) then
+                        ui:notify({title = 'Configs', text = 'Select a config first.',
+                            kind = 'warn', tag = 'cfg'})
+                        return
+                    end
+                    if nm == cfgDefault() then
+                        pcall(function() delfile(defPath()) end)
+                        ui:notify({title = 'Configs', text = nm .. " won't load on start",
+                            kind = 'off', tag = 'cfg'})
+                    else
+                        pcall(function() writefile(defPath(), nm) end)
+                        ui:notify({title = 'Configs', text = nm .. ' will load on start',
+                            kind = 'ok', tag = 'cfg'})
+                    end
+                    refreshDef()
+                end})
+                refreshDef()
+                -- load the default config now that all user rows exist
+                local dn = cfgDefault()
+                if dn and isfile(cfgPath(dn)) then
+                    local ok, data = pcall(function()
+                        return game:GetService('HttpService'):JSONDecode(readfile(cfgPath(dn)))
+                    end)
+                    if ok and type(data) == 'table' then
+                        ui:import(data)
+                        if selDD then selDD:set(dn) end
+                        refreshDef()
+                    end
+                end
+            end
+        end
         ui.conn = game:GetService('RunService').RenderStepped:Connect(function(d)
+            if not cfgInit then
+                cfgInit = true
+                if cfgSetup then F.try(cfgSetup) end
+            end
             if ui.stopped then return end
             d = clamp(tonumber(d) or 0, 0, .05)
             fpsN = fpsN + 1
