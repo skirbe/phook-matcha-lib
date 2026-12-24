@@ -5496,7 +5496,7 @@ local Library = (function()
             end)
         end
         for _, k in ipairs({'title', 'user', 'status', 'key', 'theme', 'scale', 'noteY', 'block', 'rainbow',
-            'keyNames', 'avatar', 'opacity'}) do
+            'keyNames', 'avatar', 'opacity', 'game'}) do
             if o[k] ~= nil then ui[k] = o[k] end
         end
         if o.accent then
@@ -5581,11 +5581,9 @@ local Library = (function()
                         return ok and v and tostring(v) or str(ui.user)
                     end},
                     {key = 'game', fn = function()
-                        local ok, v = pcall(getgamename)
-                        if ok and v and v ~= '' then return tostring(v) end
-                        local ok2, v2 = pcall(function() return game.Name end)
-                        if ok2 and v2 and v2 ~= '' then return tostring(v2) end
-                        return tostring(game.PlaceId or '')
+                        local g = ui.game
+                        if type(g) == 'function' then return tostring(str(g)) end
+                        return g ~= nil and tostring(g) or ''
                     end},
                     {key = 'clock', fn = F.clock},
                     {key = 'ping', fn = function()
