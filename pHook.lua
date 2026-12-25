@@ -24,6 +24,12 @@
   Plain Lua 5.1 style on purpose: no +=, no continue, no type notes.
 ============================================================================ ]]
 local NAME = 'pHook'
+
+-- If the Lua VM was restarted while the menu was open, the previous run was unloaded without
+-- running its cleanup: setrobloxinput(false) is still in effect and nothing is left to undo it.
+-- Give input back on every load; the menu blocks it again itself while it is open
+pcall(setrobloxinput, true)
+
 local Library = (function()
 
     ---- 1 LOOK --------------------------------------------------------------------
