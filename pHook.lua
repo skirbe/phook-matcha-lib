@@ -845,7 +845,7 @@ local Library = (function()
     function F.inRect(r) return r and M.x >= r[1] and M.x < r[1] + r[3] and M.y >= r[2] and M.y < r[2] + r[4] end
 
     -- keys have short names: A, 7, F4, INS, LSHIFT, RMB, MB4 ...
-    local VK = {RMB = 2, MMB = 4, MB4 = 5, MB5 = 6, BACK = 8, TAB = 9, ENTER = 13, CAPS = 20, ESC = 27, SPACE = 32,
+    local VK = {LMB = 1, RMB = 2, MMB = 4, MB4 = 5, MB5 = 6, BACK = 8, TAB = 9, ENTER = 13, CAPS = 20, ESC = 27, SPACE = 32,
         PGUP = 33, PGDN = 34, END = 35, HOME = 36, LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40, INS = 45, DEL = 46,
         ['NUM*'] = 106, ['NUM+'] = 107, ['NUM-'] = 109, ['NUM.'] = 110, ['NUM/'] = 111, LSHIFT = 160, RSHIFT = 161,
         LCTRL = 162, RCTRL = 163, LALT = 164, RALT = 165, [';'] = 186, ['='] = 187, [','] = 188, ['-'] = 189,
@@ -4915,8 +4915,15 @@ local Library = (function()
             clickT = M.dbl and -9 or now
             clickX = M.x
             clickY = M.y
+            if listen then
+                F.keyDown('LMB')
+            elseif not ui.open or topL == -9 then
+                held.LMB = true
+                F.keyDown('LMB')
+            end
         elseif not L then
             M.down = false
+            held.LMB = nil
         end
         oldL = L
         local names = {}
@@ -4961,7 +4968,7 @@ local Library = (function()
             shift, ctrl = F.isDown(160) or F.isDown(161), F.isDown(162) or F.isDown(163)
         end
         for name in pairs(names) do
-            local vk = name ~= 'RMB' and VK[name]
+            local vk = name ~= 'RMB' and name ~= 'LMB' and VK[name]
             if vk then
                 local down = F.isDown(vk)
                 local was = held[name]
@@ -5045,7 +5052,7 @@ local Library = (function()
             M.pan = false
         end
         for name in pairs(held) do
-            if not names[name] and name ~= 'RMB' and VK[name] and not F.isDown(VK[name]) then held[name] = nil end
+            if not names[name] and name ~= 'RMB' and name ~= 'LMB' and VK[name] and not F.isDown(VK[name]) then held[name] = nil end
         end
     end
 
