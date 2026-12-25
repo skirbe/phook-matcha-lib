@@ -5101,10 +5101,11 @@ local Library = (function()
             local c = st.c
             if c then
                 if M.down then
-                    local s = ui.scale
-                    -- the card follows the cursor freely; it is cut off at the menu edge when it is drawn
-                    c.fx = (M.x - menu.x) / s - st.ox
-                    c.fy = (M.y - menu.y) / s - st.oy
+                    local s, cw = ui.scale, c.w or 279
+                    -- the card body follows the cursor freely and is cut off at the menu edge, but the header
+                    -- (the top 30 px strip: title, dots, arrow) always stays inside the menu
+                    c.fx = clamp((M.x - menu.x) / s - st.ox, 201, max(201, menuW - cw - 4))
+                    c.fy = clamp((M.y - menu.y) / s - st.oy, 61, max(61, menuH - 34))
                 else
                     F.snapCard(c)
                     st.c = nil
