@@ -2772,10 +2772,13 @@ local Library = (function()
                 local keepCw, keepZ, keepR = F.cw, F.rowZ, ROWZ
                 F.cw = dc.w or 279
                 -- the dragged card sits above every column, card, row and preview of the page (the preview reaches
-                -- about 650), its own rows and preview above its own panel, and all of it below the popups (1000)
+                -- about 650), its own rows and preview above its own panel, and all of it below the popups (1000).
+                -- The clip keeps it inside the page area, so it is cut off at the edge of the menu instead of leaving it
                 F.rowZ = 700
                 ROWZ = 700
+                pushClip(201, 61, menuW - 201, menuH - 61)
                 F.drawCard(dc, dc.fx, dc.fy, 500, 680)
+                popClip()
                 F.cw, F.rowZ, ROWZ = keepCw, keepZ, keepR
             end
         end
@@ -5099,8 +5102,9 @@ local Library = (function()
             if c then
                 if M.down then
                     local s = ui.scale
-                    c.fx = clamp((M.x - menu.x) / s - st.ox, 4, max(4, menuW - (c.w or 279) - 4))
-                    c.fy = clamp((M.y - menu.y) / s - st.oy, 4, max(4, menuH - (c.lastH or 30) - 4))
+                    -- the card follows the cursor freely; it is cut off at the menu edge when it is drawn
+                    c.fx = (M.x - menu.x) / s - st.ox
+                    c.fy = (M.y - menu.y) / s - st.oy
                 else
                     F.snapCard(c)
                     st.c = nil
