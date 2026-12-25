@@ -4234,7 +4234,7 @@ local Library = (function()
             local t = 537 - max(30 * (1 - p), 147 * p)
             local h = floor((t - 151) / 2)
             local w = floor(.45 * h)
-            return {floor(659.5 - w / 2), floor((t + 135) / 2 - h / 2), w, h}
+            return {floor(659.5 - w / 2), floor((t + 90) / 2 - h / 2), w, h}
         end
         -- where the parts of one side rest, in order. Bars always sit next to the box, texts outside of them
         function ESP.slots(side, ids, B, P, o)
@@ -4345,19 +4345,20 @@ local Library = (function()
             local V, D, P, u = r:get(), r.d, r.P, r.uid
             local on = V.on
             local function col(c, i) return ui.colors[r.id .. '_' .. c][i or 1] end
-            pushO(cx0 - 520, cy0 - 81)
+            pushO(cx0 - 520, cy0 - 105)
             begin('esp' .. u, ROWZ)
             local p = tween('pv' .. u, r.open and 1 or 0, r.open and T.setOpen or T.setClose)
-            local B, x, y, g = ESP.box(p), mx(), my(), D.drag
+            local B, g = ESP.box(p), D.drag
             local mov = g and g.moved or false
             local dim, he = expo('pd' .. u, mov and 1 or 0, 14), tween('ph' .. u, mov and 1 or 0, 140)
             local lum = 1 - .65 * dim
-            text('Right-click: settings  /  drag to move', 532, 136, 10, {90, 90, 90}, 1 - he)
-            text('Drop it on a side or between others', 532, 136, 10, acc, .89 * he)
+            text('Right-click: settings  /  drag to move', 532, 150, 10, {90, 90, 90}, 1 - he)
+            text('Drop it on a side or between others', 532, 150, 10, acc, .89 * he)
             -- the preview is laid out for a 279 px card (margins 12 on both sides), and is centered when its
             -- card is wider than that, which happens when the menu is stretched
             local ex = max(0, (F.cw - 279) / 2)
             pushO(ex, 0)
+            local x, y = mx(), my()
             local function bar(i) return P[i].bar ~= nil end
             local function rest(s)
                 local l = {}
