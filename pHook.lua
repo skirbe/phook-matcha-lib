@@ -1208,6 +1208,7 @@ local Library = (function()
                     if e.what == 'c' then
                         ui.colors[r.id][e.i] = copy(e.old)
                         if r.recolor then F.try(r.recolor, e.i, ui.colors[r.id][e.i]) end
+                        F.mirrorColor(r, e.i, ui.colors[r.id][e.i])
                     elseif e.what == 'k' then
                         local a = ui.keys[r.id]
                         while #a > 0 do remove(a) end
@@ -1740,11 +1741,37 @@ local Library = (function()
     end
     local MAXDOTS = 6
 
+    -- preview parts and the toggles that drive them are named <name>_<part> and <name>_toggle_<part>.
+    -- Their colour dots are kept in step both ways
+    function F.pairColor(r)
+        if r.k == 'part' then
+            local pre, part = r.id:match('^(.-)_([^_]+)$')
+            local t = pre and ui.items[pre .. '_toggle_' .. part]
+            if t and t.k == 'toggle' then return t end
+        elseif r.k == 'toggle' then
+            local pre, part = r.id:match('^(.-)_toggle_([^_]+)$')
+            local t = pre and ui.items[pre .. '_' .. part]
+            if t and t.k == 'part' then return t end
+        end
+        return nil
+    end
+
+    -- copies one colour to the paired item and lets it do its own recolor work
+    function F.mirrorColor(r, i, c)
+        local o = F.pairColor(r)
+        if not o then return end
+        local arr = ui.colors[o.id]
+        if not arr or not arr[i] then return end
+        arr[i] = copy(c)
+        if o.recolor then F.try(o.recolor, i, arr[i]) end
+    end
+
     function F.putColor(r, i, c)
         F.log(r, 'c', ui.colors[r.id][i], i)
         ui.colors[r.id][i] = c
         save()
         if r.recolor then F.try(r.recolor, i, c) end
+        F.mirrorColor(r, i, c)
     end
 
     -- colours with the mark [5] run through all hues, all of them together
@@ -1760,6 +1787,7 @@ local Library = (function()
                     c[3] = q[3]
                     local r = ui.items[id]
                     if r and r.recolor then F.try(r.recolor, i, c) end
+                    if r then F.mirrorColor(r, i, c) end
                 end
             end
         end
@@ -3491,6 +3519,7 @@ local Library = (function()
                 for i, c in ipairs(copy(r.firstColors)) do
                     cols[i] = c
                     if r.recolor then F.try(r.recolor, i, c) end
+                    F.mirrorColor(r, i, c)
                 end
                 listen = nil
                 save()
