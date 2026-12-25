@@ -4319,8 +4319,9 @@ local Library = (function()
             local lum = 1 - .65 * dim
             text('Right-click: settings  /  drag to move', 532, 136, 10, {90, 90, 90}, 1 - he)
             text('Drop it on a side or between others', 532, 136, 10, acc, .89 * he)
-            -- the preview keeps its 578 px layout, and is centered when its card is wider
-            local ex = max(0, (F.cw - 578) / 2)
+            -- the preview is laid out for a 279 px card (margins 12 on both sides), and is centered when its
+            -- card is wider than that, which happens when the menu is stretched
+            local ex = max(0, (F.cw - 279) / 2)
             pushO(ex, 0)
             local function bar(i) return P[i].bar ~= nil end
             local function rest(s)
