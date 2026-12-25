@@ -5,7 +5,7 @@
 `main.lua` is the library and the example menu in one file. `pHook.lua` is the library alone.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/puredevboss/pHook-UI/main/pHook.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/skirbe/phook-matcha-lib/refs/heads/main/pHook.lua"))()
 local pHook = _G.pHook   -- Matcha drops what loadstring returns, so the library keeps itself here
 ```
 
@@ -57,7 +57,7 @@ end
 | `key` | `'INS'` | Opens and closes the menu. The player can change it |
 | `theme` | `'Dark'` | Dark, Midnight, Ocean, Forest, Amethyst, Crimson, Sunset, Mono |
 | `accent` | from the theme | `{r, g, b}`, 0 to 255 |
-| `scale` | `1` | 0.7 to 1.5. The player drags the bottom right corner. In a small game window the menu shrinks to fit |
+| `scale` | `1` | 0.5 to 1.5. Scales everything in the menu, text and all. The player types a percentage in Menu Settings → Scale (click the avatar). The grip at the bottom right corner resizes the menu itself: right widens it, down makes it taller. Menu Settings → Reset Size returns both to default. In a small game window the menu shrinks to fit |
 | `themes`, `colors`, `motion`, `keyNames` | nothing | See Make it your own |
 | `opacity` | `true` | `false` removes the opacity bar from the color picker |
 | `folder` | `'pHook'` | The folder for the save file |
@@ -79,6 +79,7 @@ An error in one of your own functions never stops the menu. It is printed once a
 - `page:card({tabs = {'One', 'Two'}})` puts tabs in the header. Add rows to `card.tab[1]`, `card.tab[2]`.
 - The arrow in a header folds the card. From code: `card:fold(true)` folds, `card:fold(false)` opens, `card:fold()` swaps.
 - `card:setTitle(text)`, `ui:setPage(id)`, `ui:go(id)` jumps to a row, opens its card and tab, and flashes it. If a switch hides the row, it shows that switch.
+- Drag a card by its dots to move it to the other column or change its order. While dragged, the card is drawn above everything else on the page (below popups), its header stays inside the menu, and its body is cut off at the menu edge. The sub-tab underline follows the card; switching tabs still slides it into place.
 
 ## Rows
 
@@ -215,7 +216,9 @@ ui:notify({title = 'Saved', text = 'Config 1', kind = 'ok', time = 3000, tag = '
 
 ## ESP preview
 
-`ui:preview(card, {id = 'esp', on = {'box', 'name', 'health'}})` fills a card with a player box. Parts can be dragged to any side, right-click opens their colors.
+`ui:preview(card, {id = 'esp', on = {'box', 'name', 'health'}})` fills a card with a player box. Parts can be dragged to any side, right-click opens their colors. The preview is centered when its card is wider than 279 px (a stretched menu).
+
+A part's colors can be paired with a toggle. When the preview id is `<name>` and the toggle id is `<name>_toggle_<part>`, changing a color on either one changes it on the other. For example, `esp_box` pairs with `esp_toggle_box`. The pairing is applied when a color is picked, when Back to default is pressed, and by undo.
 
 ```lua
 local esp = ui.values.esp
