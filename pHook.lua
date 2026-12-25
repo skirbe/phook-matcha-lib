@@ -2424,8 +2424,8 @@ local Library = (function()
     end
 
     ---- 8 CARDS AND PAGES ---------------------------------------------------------
-    -- first card's top; height of a card that fills the column
-    local TOP, ROOM = 81, 468
+    -- first card's top; height of a card that fills the column; the menu size (moved by the grip in section 12)
+    local TOP, ROOM, menuW, menuH = 81, 468, 820, 570
 
     -- a row that should scroll into view and flash
     local seek = nil
@@ -2679,6 +2679,14 @@ local Library = (function()
 
     -- cards stand in two columns; a column that is too long scrolls. Cards with side='wide' stand below both columns, and then the whole page scrolls as one
     local COL = {left = {221, 279}, right = {520, 279}, wide = {221, 578}}
+    -- keeps the columns and the room of the cards in step with the menu size
+    function F.layout()
+        COL.left[1], COL.left[2] = 221, 279
+        COL.right[1], COL.right[2] = max(520, menuW - 279 - 21), 279
+        COL.wide[1], COL.wide[2] = 221, max(578, menuW - 221 - 21)
+        ROOM = max(120, menuH - 102)
+    end
+    F.layout()
 
     function F.drawPage(p, each)
         local ord = saved.order and saved.order[p.id]
@@ -2713,7 +2721,7 @@ local Library = (function()
             if mine then s.v = clamp(s.v or 0, 0, over) end
             local was = s.v
             begin('col' .. side, 190)
-            local v = F.scrollBar('col' .. side, COL[side][1] + 283, TOP, ROOM, ROOM, over > 0 and ROOM + over or 0,
+            local v = F.scrollBar('col' .. side, COL[side][1] + 279 + 4, TOP, ROOM, ROOM, over > 0 and ROOM + over or 0,
                 mine and s.v or 0)
             finish()
             if mine then
@@ -2762,8 +2770,9 @@ local Library = (function()
             if dc and dc.fx and dc.page == p then
                 local keepCw, keepZ = F.cw, F.rowZ
                 F.cw = dc.w or 279
-                F.rowZ = 650
-                F.drawCard(dc, dc.fx, dc.fy, 500, 600)
+                -- above every row, preview and column of the page, so nothing shows through it
+                F.rowZ = 700
+                F.drawCard(dc, dc.fx, dc.fy, 500, 680)
                 F.cw, F.rowZ = keepCw, keepZ
             end
         end
@@ -2778,7 +2787,8 @@ local Library = (function()
         jump('cx' .. c.id, fx)
         jump('cy' .. c.id, fy)
         local w, h = c.w or 279, c.lastH or 30
-        local side = c.side == 'wide' and 'wide' or ((fx + w / 2) < 510 and 'left' or 'right')
+        local side = c.side == 'wide' and 'wide'
+            or ((fx + w / 2) < (COL.left[1] + COL.right[1] + 279) / 2 and 'left' or 'right')
         local cards = p.cards
         local i = index(cards, c)
         if i then remove(cards, i) end
