@@ -4234,7 +4234,7 @@ local Library = (function()
             local t = 537 - max(30 * (1 - p), 147 * p)
             local h = floor((t - 151) / 2)
             local w = floor(.45 * h)
-            return {floor(659.5 - w / 2), floor((t + 90) / 2 - h / 2), w, h}
+            return {floor(659.5 - w / 2), floor((t + 42) / 2 - h / 2), w, h}
         end
         -- where the parts of one side rest, in order. Bars always sit next to the box, texts outside of them
         function ESP.slots(side, ids, B, P, o)
@@ -4345,15 +4345,15 @@ local Library = (function()
             local V, D, P, u = r:get(), r.d, r.P, r.uid
             local on = V.on
             local function col(c, i) return ui.colors[r.id .. '_' .. c][i or 1] end
-            pushO(cx0 - 520, cy0 - 105)
+            pushO(cx0 - 520, cy0 - 81)
             begin('esp' .. u, ROWZ)
             local p = tween('pv' .. u, r.open and 1 or 0, r.open and T.setOpen or T.setClose)
             local B, g = ESP.box(p), D.drag
             local mov = g and g.moved or false
             local dim, he = expo('pd' .. u, mov and 1 or 0, 14), tween('ph' .. u, mov and 1 or 0, 140)
             local lum = 1 - .65 * dim
-            text('Right-click: settings  /  drag to move', 532, 150, 10, {90, 90, 90}, 1 - he)
-            text('Drop it on a side or between others', 532, 150, 10, acc, .89 * he)
+            text('Right-click: settings  /  drag to move', 532, 126, 10, {90, 90, 90}, 1 - he)
+            text('Drop it on a side or between others', 532, 126, 10, acc, .89 * he)
             -- the preview is laid out for a 279 px card (margins 12 on both sides), and is centered when its
             -- card is wider than that, which happens when the menu is stretched
             local ex = max(0, (F.cw - 279) / 2)
@@ -4503,12 +4503,12 @@ local Library = (function()
             -- the button slides down 12 px and fades while the panel rises over it; closing runs the same way back
             begin('eo' .. u, ROWZ + 230)
             pushA(1 - p)
-            if F.drawButton('os' .. u, 532, 507 + 12 * p, 255, 30, 'Open settings', not r.open and p < .6) then
+            if F.drawButton('os' .. u, 532, 39 + ROOM + 12 * p, 255, 30, 'Open settings', not r.open and p < .6) then
                 r.open = true
             end
             popA()
-            local t0 = floor(537 - 147 * p)
-            local h = 537 - t0
+            local t0 = floor(69 + ROOM - 147 * p)
+            local h = 69 + ROOM - t0
             if h > 1 then
                 panel(532, t0, 255, h, T.rBox, K.field, K.soft)
                 pushClip(532, t0, 255, h)
