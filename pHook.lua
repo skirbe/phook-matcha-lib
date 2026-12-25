@@ -2681,9 +2681,10 @@ local Library = (function()
     local COL = {left = {221, 279}, right = {520, 279}, wide = {221, 578}}
     -- keeps the columns and the room of the cards in step with the menu size
     function F.layout()
-        COL.left[1], COL.left[2] = 221, 279
-        COL.right[1], COL.right[2] = max(520, menuW - 279 - 21), 279
-        COL.wide[1], COL.wide[2] = 221, max(578, menuW - 221 - 21)
+        local cw = max(279, floor((menuW - 262) / 2))
+        COL.left[1], COL.left[2] = 221, cw
+        COL.right[1], COL.right[2] = 221 + cw + 20, cw
+        COL.wide[1], COL.wide[2] = 221, max(279, menuW - 221 - 21)
         ROOM = max(120, menuH - 102)
     end
     F.layout()
@@ -2721,7 +2722,7 @@ local Library = (function()
             if mine then s.v = clamp(s.v or 0, 0, over) end
             local was = s.v
             begin('col' .. side, 190)
-            local v = F.scrollBar('col' .. side, COL[side][1] + 279 + 4, TOP, ROOM, ROOM, over > 0 and ROOM + over or 0,
+            local v = F.scrollBar('col' .. side, COL[side][1] + COL[side][2] + 4, TOP, ROOM, ROOM, over > 0 and ROOM + over or 0,
                 mine and s.v or 0)
             finish()
             if mine then
@@ -2736,7 +2737,7 @@ local Library = (function()
                 local x, w = COL[side][1], COL[side][2]
                 local s = an('co' .. p.id .. (all and 'all' or side))
                 local over, y = s.over, side == 'wide' and low or TOP
-                pushClip(x - 1, over > 0 and 61 or -50, w + 2, over > 0 and 508 or 900)
+                pushClip(x - 1, over > 0 and 61 or -50, w + 2, over > 0 and (ROOM + 40) or 900)
                 F.cw = w
                 for _, c in ipairs(p.cards) do
                     if c.side == side then
@@ -2758,7 +2759,7 @@ local Library = (function()
                 if side == 'wide' then s.h = low - 12 - TOP elseif not all then s.h = y - 12 - TOP end
                 -- after the cards: a card that scrolls itself goes first
                 if over > 0 and M.wheel ~= 0 and (not all or side == 'wide')
-                    and hot(all and 221 or x, 61, all and 578 or w, 508) then
+                    and hot(all and 221 or x, 61, all and COL.wide[2] or w, ROOM + 40) then
                     s.v = clamp(s.v + M.wheel, 0, over)
                     M.wheel = 0
                     F.closeSmall()
@@ -2768,12 +2769,14 @@ local Library = (function()
         if cap == 'cd' then
             local dc = an('cd').c
             if dc and dc.fx and dc.page == p then
-                local keepCw, keepZ = F.cw, F.rowZ
+                local keepCw, keepZ, keepR = F.cw, F.rowZ, ROWZ
                 F.cw = dc.w or 279
-                -- above every row, preview and column of the page, so nothing shows through it
+                -- the dragged card sits above every column, card, row and preview of the page (the preview reaches
+                -- about 650), its own rows and preview above its own panel, and all of it below the popups (1000)
                 F.rowZ = 700
+                ROWZ = 700
                 F.drawCard(dc, dc.fx, dc.fy, 500, 680)
-                F.cw, F.rowZ = keepCw, keepZ
+                F.cw, F.rowZ, ROWZ = keepCw, keepZ, keepR
             end
         end
     end
@@ -2788,7 +2791,7 @@ local Library = (function()
         jump('cy' .. c.id, fy)
         local w, h = c.w or 279, c.lastH or 30
         local side = c.side == 'wide' and 'wide'
-            or ((fx + w / 2) < (COL.left[1] + COL.right[1] + 279) / 2 and 'left' or 'right')
+            or ((fx + w / 2) < (COL.left[1] + COL.left[2] + COL.right[1]) / 2 and 'left' or 'right')
         local cards = p.cards
         local i = index(cards, c)
         if i then remove(cards, i) end
@@ -3594,7 +3597,7 @@ local Library = (function()
                 p.rect = nil
                 return
             end
-            beginPopup('acct', 220, 216, a, slideIn(a))
+            beginPopup('acct', 220, 248, a, slideIn(a))
             local live = p.open ~= nil
             if not live then ghost = ghost + 1 end
             disc(27.5, 27.5, 14, K.band)
@@ -3644,10 +3647,31 @@ local Library = (function()
             row('k', 159, 'Menu Key')
             MKB.key = ui.key
             F.keyChip(MENUKEY, MKB, 208, 159, 34)
-            local _, v4 = row('r', 191, 'Reset Size')
-            textR(ui.scale == 1 and 'Default' or round(ui.scale * 100) .. '%', 206, 195, 10, K.low)
+            -- Scale: type a percentage. Everything in the menu, text and all, gets bigger or smaller.
+            -- The grip at the corner changes the size of the window itself instead
+            local _, v3 = row('s', 191, 'Scale')
+            local sid = 'acct_scale'
+            if F.editing(sid) then
+                F.fieldBox(152, 181, 56, 20, 1)
+                F.drawEdit(157, 196, 46, 12, K.white, true, 152, 181, 56, 20)
+            else
+                textR(round(ui.scale * 100) .. '%', 206, 195, 10, K.low)
+                say(v3, 'Click to type a scale, like 100.')
+                if press(v3) then
+                    F.startEdit(sid, tostring(round(ui.scale * 100)), {all = true, max = 6, filter = '[%-0-9.,]',
+                        ok = function(t)
+                            local n = tonumber((t:gsub(',', '.')))
+                            if n then ui.scale = clamp(n / 100, .5, 1.5) end
+                            save()
+                        end})
+                end
+            end
+            local _, v4 = row('r', 223, 'Reset Size')
+            textR(menuW == 820 and menuH == 570 and ui.scale == 1 and 'Default'
+                or round(menuW) .. ' x ' .. round(menuH), 206, 227, 10, K.low)
             if press(v4) then
-                ui.scale = 1
+                menuW, menuH, ui.scale = 820, 570, 1
+                F.layout()
                 save()
             end
             if not live then ghost = ghost - 1 end
@@ -4290,6 +4314,9 @@ local Library = (function()
             local lum = 1 - .65 * dim
             text('Right-click: settings  /  drag to move', 532, 136, 10, {90, 90, 90}, 1 - he)
             text('Drop it on a side or between others', 532, 136, 10, acc, .89 * he)
+            -- the preview keeps its 578 px layout, and is centered when its card is wider
+            local ex = max(0, (F.cw - 578) / 2)
+            pushO(ex, 0)
             local function bar(i) return P[i].bar ~= nil end
             local function rest(s)
                 local l = {}
@@ -4469,11 +4496,11 @@ local Library = (function()
             finish()
             finish()
             popO()
+            popO()
         end
     end
 
     ---- 12 WINDOW -----------------------------------------------------------------
-    local menuW, menuH = 820, 570
     local menu, storeFile, dirty, blocked = nil, nil, 0, nil
 
     -- [sidebar]
@@ -4708,16 +4735,18 @@ local Library = (function()
                 F.wantFind = nil
                 if not PO.ask.open then openFind() end
             end
+            -- the search box stays at the left of the content, the avatar at the right edge of the menu
+            local ax = menuW - 35
             local hv = hot(221, 17, 110, 27)
             panel(221, 17, 110, 27, T.rBox, K.bg, mixc(K.soft, mixc(K.bg, acc, .6),
                 .8 * tween('find', hv and 1 or 0, T.hover, E.outQuad)))
             text('Search', 229, 34, 10, K.low)
             icon('search', 319, 30, 8, mixc(K.bg, acc, .96))
             if press(hv) then openFind() end
-            local av = hot(765, 10, 40, 40)
-            disc(785, 30, 15, K.soft)
-            disc(785, 30, 14, K.band)
-            F.avatar(785, 30)
+            local av = hot(ax - 20, 10, 40, 40)
+            disc(ax, 30, 15, K.soft)
+            disc(ax, 30, 14, K.band)
+            F.avatar(ax, 30)
             if press(av) then used = true end
             finish()
             -- the account popup opens under the cursor and closes shortly after the cursor has left it and everything it opened
@@ -4726,9 +4755,9 @@ local Library = (function()
                 if PO[n].open and PO[n].open.owner == 'acct' then child = true end
             end
             local keep = av or topL == LAY.acct or child or (listen and listen.r == MENUKEY) or cap == 'sv'
-                or cap == 'hue' or cap == 'alp'
+                or cap == 'hue' or cap == 'alp' or (ed and ed.id == 'acct_scale')
             if av and not p.open and not cap and not (PO.row.open or PO.list.open or PO.pick.open) then
-                openPopup('acct', 580, 53, 53, 220, 216, {side = true})
+                openPopup('acct', clamp(ax - 205, 8, max(8, menuW - 228)), 53, 53, 220, 248, {side = true})
             end
             local g = an('grace')
             g.t = keep and 0 or (g.t or 0) + dt * 1000
@@ -4754,7 +4783,7 @@ local Library = (function()
             for _, q in ipairs(ORDER) do F.closePopup(q) end
             -- a small window shrinks the menu, a bigger one gives the size back
             if ui.scale ~= ui.fitted then ui.big = ui.scale end
-            ui.scale = min(ui.big, max(.4, floor(min(W / menuW, H / menuH) * 100) / 100))
+            ui.scale = min(ui.big, max(.5, floor(min(W / menuW, H / menuH) * 100) / 100))
             ui.fitted = ui.scale
         end
         if not menu or menu.auto then
@@ -5022,7 +5051,10 @@ local Library = (function()
         local gc = mixc(K.grip, K.text, tween('grip', gh and 1 or 0, T.hover))
         for i = 1, 3 do line(menuW - 3.76 - 4 * i, menuH - 4.24, menuW - 4.62, menuH - 3.38 - 4 * i, gc, 1, 1) end
         say(gh and not M.down, 'Drag to resize.')
-        if press(hot(menuW - 18, menuH - 18, 18, 18)) then cap = 'grip' end
+        if press(hot(menuW - 18, menuH - 18, 18, 18)) then
+            cap = 'grip'
+            an('grip').d = {w = menuW, h = menuH, x = M.x, y = M.y}
+        end
         finish()
         F.accountPopup()
         F.rowPopup()
@@ -5046,12 +5078,19 @@ local Library = (function()
             menu.y = round(M.y - q[2])
             menu.auto = false
         end
+        -- the grip changes the size of the menu itself: right widens it, down makes it taller. Nothing is scaled here
         if cap == 'grip' then
-            local v = clamp(round(((M.x - menu.x) / menuW + (M.y - menu.y) / menuH) / 2 * 100) / 100, .7,
-                min(1.5, max(.7, floor(min((W - menu.x) / menuW, (H - menu.y) / menuH) * 100) / 100)))
-            if v ~= ui.scale then
-                ui.scale = v
-                menu.auto = false
+            local q = an('grip').d
+            if q then
+                local s = ui.scale
+                local w = round(clamp(q.w + (M.x - q.x) / s, 820, max(820, (W - menu.x) / s)))
+                local h = round(clamp(q.h + (M.y - q.y) / s, 360, max(360, (H - menu.y) / s)))
+                if w ~= menuW or h ~= menuH then
+                    menuW, menuH = w, h
+                    F.layout()
+                    menu.auto = false
+                    save()
+                end
             end
         end
         if cap == 'cd' then
@@ -5061,7 +5100,7 @@ local Library = (function()
                 if M.down then
                     local s = ui.scale
                     c.fx = clamp((M.x - menu.x) / s - st.ox, 4, max(4, menuW - (c.w or 279) - 4))
-                    c.fy = clamp((M.y - menu.y) / s - st.oy, 4, max(4, menuH - 34))
+                    c.fy = clamp((M.y - menu.y) / s - st.oy, 4, max(4, menuH - (c.lastH or 30) - 4))
                 else
                     F.snapCard(c)
                     st.c = nil
@@ -5410,6 +5449,7 @@ local Library = (function()
         return copy({v = 2, keyNotes = self.keyNotes, widgetsOn = self.widgetsOn, values = self.values,
             keys = self.keys, colors = self.colors, saved = self.saved, pins = self.pins, theme = self.theme,
             accent = self.accent, custom = self.custom, scale = self.scale == self.fitted and self.big or self.scale,
+            menuW = menuW, menuH = menuH,
             key = self.key, page = self.page and self.page.id, folds = folds, tabs = tabs, menu = menu, widgets = w,
             order = saved.order, mark = {x = self.mark.x, y = self.mark.y, on = self.mark.on}})
     end
@@ -5466,7 +5506,10 @@ local Library = (function()
         if s.order then saved.order = copy(s.order) end
         for _, p in ipairs(self.pages) do p.ordered = nil end
         if type(s.pins) == 'table' then self.pins = copy(s.pins) end
-        if s.scale then self.scale = clamp(s.scale, .7, 1.5) end
+        if s.scale then self.scale = clamp(s.scale, .5, 1.5) end
+        if s.menuW then menuW = clamp(s.menuW, 820, 1600) end
+        if s.menuH then menuH = clamp(s.menuH, 360, 1200) end
+        F.layout()
         for _, k in ipairs({'keyNotes', 'widgetsOn'}) do
             if s[k] ~= nil then self[k] = s[k] end
         end
@@ -5549,10 +5592,10 @@ local Library = (function()
         for k, t in pairs({values = 'table', keys = 'table', colors = 'table', folds = 'table', tabs = 'table',
             widgets = 'table', menu = 'table', mark = 'table', saved = 'table', pins = 'table', accent = 'table',
             order = 'table',
-            scale = n, theme = 'string', key = 'string'}) do
+            scale = n, menuW = n, menuH = n, theme = 'string', key = 'string'}) do
             if type(s[k]) ~= t then s[k] = nil end
         end
-        if s.scale then s.scale = clamp(s.scale, .4, 1.5) end
+        if s.scale then s.scale = clamp(s.scale, .5, 1.5) end
         if s.key and not VK[s.key] then s.key = nil end
         if not rgb(s.accent) then
             s.accent = nil
@@ -5680,6 +5723,9 @@ local Library = (function()
         if saved.saved then ui.saved = saved.saved end
         if saved.pins then ui.pins = saved.pins end
         if saved.menu and saved.menu.x then menu = saved.menu end
+        if saved.menuW then menuW = clamp(saved.menuW, 820, 1600) end
+        if saved.menuH then menuH = clamp(saved.menuH, 360, 1200) end
+        F.layout()
         if saved.mark then
             ui.mark.x = saved.mark.x
             ui.mark.y = saved.mark.y
