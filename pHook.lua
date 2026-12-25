@@ -2609,9 +2609,11 @@ local Library = (function()
                 end
                 tx = tx + w + gap
             end
+            -- the underline is animated relative to the card's own left edge, so while the card is dragged
+            -- it moves with it instead of sliding after it. Switching tabs still slides it into place
             local p = pos[c.cur] or pos[1]
-            local ux, uw = expo('hu' .. id, p[1], 18), expo('hw' .. id, p[2], 18)
-            fill(round(ux), y + 29, round(uw), 2, 0, acc, clamp((h - 30) / 10))
+            local ux, uw = expo('hu' .. id, p[1] - x, 18), expo('hw' .. id, p[2], 18)
+            fill(round(x + ux), y + 29, round(uw), 2, 0, acc, clamp((h - 30) / 10))
             list = c:list()
         else
             liveText('ct' .. id, fitText(str(c.title) or '', 12, cw - 55), x + 12, y + 20, 12, K.text)
